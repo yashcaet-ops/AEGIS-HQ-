@@ -3,21 +3,32 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Valuation Zone | Apex Command</title>
+    <title>Valuation Zone | Apex Command V3</title>
+    
     <script src="https://unpkg.com/react@18/umd/react.production.min.js"></script>
     <script src="https://unpkg.com/react-dom@18/umd/react-dom.production.min.js"></script>
     <script src="https://unpkg.com/@babel/standalone/babel.min.js"></script>
     <script src="https://cdn.tailwindcss.com"></script>
+    
     <script src="https://cdn.jsdelivr.net/npm/livekit-client/dist/livekit-client.umd.min.js"></script>
+    
     <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
     <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+    
     <style>
         body { background-color: #030305; color: white; margin: 0; font-family: ui-sans-serif, system-ui; }
-        .glass-panel { background: rgba(25, 25, 30, 0.6); backdrop-filter: blur(16px); border: 1px solid rgba(255,255,255,0.05); }
-        .radar-beacon { width: 18px; height: 18px; background-color: #10b981; border-radius: 50%; border: 2px solid white; box-shadow: 0 0 20px 5px rgba(16, 185, 129, 0.8); animation: pulse-beacon 1.2s infinite; }
-        @keyframes pulse-beacon { 0% { transform: scale(0.8); } 50% { transform: scale(1.3); box-shadow: 0 0 0 15px rgba(16, 185, 129, 0); } 100% { transform: scale(0.8); } }
-        .leaflet-container { background: #000; }
-        ::-webkit-scrollbar { width: 4px; } ::-webkit-scrollbar-thumb { background: #3f3f46; border-radius: 4px; }
+        .glass-panel { background: rgba(15, 15, 20, 0.7); backdrop-filter: blur(20px); border: 1px solid rgba(255,255,255,0.08); box-shadow: 0 8px 32px 0 rgba(0, 0, 0, 0.5); }
+        
+        /* Diamond Grade Map Elements */
+        .radar-beacon { width: 24px; height: 24px; background-color: #10b981; border-radius: 50%; border: 3px solid #000; box-shadow: 0 0 25px 8px rgba(16, 185, 129, 0.8); animation: pulse-beacon 1.5s infinite ease-out; }
+        @keyframes pulse-beacon { 0% { transform: scale(0.8); box-shadow: 0 0 0 0 rgba(16, 185, 129, 0.7); } 70% { transform: scale(1.4); box-shadow: 0 0 0 20px rgba(16, 185, 129, 0); } 100% { transform: scale(0.8); box-shadow: 0 0 0 0 rgba(16, 185, 129, 0); } }
+        
+        /* Leaflet Customization for Dark UI */
+        .leaflet-container { background: #000; font-family: monospace; }
+        .leaflet-bar a { background-color: #18181b !important; color: #a855f7 !important; border: 1px solid #3f3f46 !important; transition: all 0.2s; }
+        .leaflet-bar a:hover { background-color: #27272a !important; color: #fff !important; }
+        
+        ::-webkit-scrollbar { width: 6px; } ::-webkit-scrollbar-track { background: transparent; } ::-webkit-scrollbar-thumb { background: #3f3f46; border-radius: 10px; }
     </style>
 </head>
 <body class="h-screen flex flex-col">
@@ -25,29 +36,47 @@
     <script type="text/babel">
         const { useState, useEffect, useRef } = React;
         
-        // 📡 PASTE YOUR NEW GOOGLE CLOUD URL HERE
-        const GOOGLE_CLOUD_URL = "https://script.google.com/macros/s/AKfycbzYtyA2WapRZyun6Hn9e-kNCV5mVUlJbMALChryEwUA7xxEBbYT-ZpQ_b9h_MvhIPij/exec";
+        // 📡 PASTE YOUR GOOGLE CLOUD URL HERE
+        const GOOGLE_CLOUD_URL = "YOUR_GOOGLE_CLOUD_URL_HERE";
         const LIVEKIT_URL = "wss://visioinspect-rx3h9i3c.livekit.cloud";
 
         const Dashboard = () => {
+            const [viewMode, setViewMode] = useState('LIVE'); // 'LIVE', 'HISTORY', 'LOCAL_VAULT'
             const [activeDevices, setActiveDevices] = useState([]);
+            const [historyData, setHistoryData] = useState([]);
             const [selectedDevice, setSelectedDevice] = useState(null);
-            const [room, setRoom] = useState(null);
-            const [isRecording, setIsRecording] = useState(false);
-            const [hqMicActive, setHqMicActive] = useState(false);
             
-            const mapRef = useRef(null), satelliteLayerRef = useRef(null), markerRef = useRef(null);
-            const videoElementRef = useRef(null), mediaRecorderRef = useRef(null), recordedChunksRef = useRef([]);
+            // LiveKit & A/V Refs
+            const [room, setRoom] = useState(null);
+            const [hqMicActive, setHqMicActive] = useState(false);
+            const [isRecording, setIsRecording] = useState(false);
+            const videoElementRef = useRef(null);
+            const mediaRecorderRef = useRef(null);
+            const recordedChunksRef = useRef([]);
 
+            // Map Refs
+            const mapRef = useRef(null);
+            const markerRef = useRef(null);
+
+            // Local Vault Engine
+            const [localFiles, setLocalFiles] = useState([]);
+            const [vaultPathName, setVaultPathName] = useState("No Folder Mounted");
+
+            // ==========================================
+            // CORE RADAR & MAP ENGINE
+            // ==========================================
             useEffect(() => {
-                if (!mapRef.current) {
-                    mapRef.current = L.map('radar-map', { zoomControl: false }).setView([20.5937, 78.9629], 4); 
-                    satelliteLayerRef.current = L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}');
-                    satelliteLayerRef.current.addTo(mapRef.current); 
+                if (viewMode === 'LIVE' && !mapRef.current) {
+                    mapRef.current = L.map('radar-map', { zoomControl: true }).setView([20.5937, 78.9629], 5); 
+                    L.tileLayer('https://mt1.google.com/vt/lyrs=y&x={x}&y={y}&z={z}', {
+                        maxZoom: 20,
+                        attribution: 'Valuation Zone Apex Engine'
+                    }).addTo(mapRef.current); 
                 }
-            }, []);
+            }, [viewMode]);
 
             useEffect(() => {
+                if (viewMode !== 'LIVE') return;
                 const fetchDevices = async () => {
                     try {
                         const res = await fetch(GOOGLE_CLOUD_URL); const data = await res.json();
@@ -56,90 +85,281 @@
                             const target = selectedDevice ? data.devices.find(d => d.id === selectedDevice.id) : data.devices[0];
                             if (target && target.lat && target.lng) {
                                 setSelectedDevice(target); 
-                                mapRef.current.setView([target.lat, target.lng], 18); 
+                                mapRef.current.flyTo([target.lat, target.lng], 17, { animate: true, duration: 1.5 }); 
                                 if (markerRef.current) mapRef.current.removeLayer(markerRef.current);
-                                markerRef.current = L.marker([target.lat, target.lng], { icon: L.divIcon({ className: 'radar-beacon', iconSize: [18, 18] }) }).addTo(mapRef.current);
+                                markerRef.current = L.marker([target.lat, target.lng], { icon: L.divIcon({ className: 'radar-beacon', iconSize: [24, 24] }) }).addTo(mapRef.current);
                             }
                         }
-                    } catch (e) { console.error("Radar Failed"); }
+                    } catch(e) {}
                 };
                 fetchDevices(); const radar = setInterval(fetchDevices, 5000); return () => clearInterval(radar);
-            }, [selectedDevice]);
+            }, [selectedDevice, viewMode]);
 
+            // ==========================================
+            // DATABASE HISTORY ENGINE
+            // ==========================================
+            const loadHistory = async () => {
+                setViewMode('HISTORY');
+                try {
+                    const res = await fetch(GOOGLE_CLOUD_URL + "?action=history");
+                    const data = await res.json();
+                    setHistoryData(data.history || []);
+                } catch (e) {
+                    alert("Failed to load history.");
+                }
+            };
+
+            const exportCSV = () => {
+                if(historyData.length === 0) return alert("No data to export.");
+                const headers = Object.keys(historyData[0]).join(",");
+                const rows = historyData.map(obj => Object.values(obj).map(v => `"${v}"`).join(",")).join("\n");
+                const csv = headers + "\n" + rows;
+                const blob = new Blob([csv], { type: 'text/csv' });
+                const url = window.URL.createObjectURL(blob);
+                const a = document.createElement('a'); a.setAttribute('hidden', ''); a.setAttribute('href', url); a.setAttribute('download', 'VZ_Inspection_History.csv');
+                document.body.appendChild(a); a.click(); document.body.removeChild(a);
+            };
+
+            // ==========================================
+            // UNICORN LOCAL VAULT (File System API)
+            // ==========================================
+            const mountLocalVault = async () => {
+                try {
+                    const dirHandle = await window.showDirectoryPicker({ mode: 'read' });
+                    setVaultPathName(dirHandle.name);
+                    const files = [];
+                    for await (const entry of dirHandle.values()) {
+                        if (entry.kind === 'file') {
+                            const file = await entry.getFile();
+                            const isVideo = file.name.endsWith('.mp4') || file.name.endsWith('.webm');
+                            const isImage = file.name.endsWith('.jpg') || file.name.endsWith('.png') || file.name.endsWith('.jpeg');
+                            if (isVideo || isImage) {
+                                files.push({ name: file.name, url: URL.createObjectURL(file), type: isVideo ? 'video' : 'image', date: file.lastModified });
+                            }
+                        }
+                    }
+                    files.sort((a, b) => b.date - a.date);
+                    setLocalFiles(files);
+                } catch (err) {
+                    console.warn("Folder mount cancelled.", err);
+                }
+            };
+
+            // ==========================================
+            // LIVEKIT AUDIO/VIDEO PROTOCOLS
+            // ==========================================
             const connectLiveKit = async () => {
-                if (!selectedDevice) return alert("Select an asset.");
+                if (!selectedDevice) return alert("Awaiting Asset Detection.");
                 try {
                     const tokenRes = await fetch(GOOGLE_CLOUD_URL, { method: 'POST', body: JSON.stringify({ action: "get_token", participantId: "HQ_" + Date.now(), isPublisher: true, targetDevice: selectedDevice.id }) });
                     const tokenData = await tokenRes.json();
                     const newRoom = new LivekitClient.Room(); setRoom(newRoom);
                     newRoom.on(LivekitClient.RoomEvent.TrackSubscribed, (track) => {
                         if (track.kind === LivekitClient.Track.Kind.Video) {
-                            const el = track.attach(); el.style.width = "100%"; el.style.height = "100%"; el.style.objectFit = "cover";
-                            videoElementRef.current = el; document.getElementById('vz-video-container').replaceChildren(el);
+                            const el = track.attach(); 
+                            el.style.width = "100%"; 
+                            el.style.height = "100%"; 
+                            el.style.objectFit = "contain"; // Ensures uncropped full frame
+                            videoElementRef.current = el; 
+                            document.getElementById('vz-video-container').replaceChildren(el);
                         }
                         if (track.kind === LivekitClient.Track.Kind.Audio) track.attach(); 
                     });
                     await newRoom.connect(LIVEKIT_URL, tokenData.token);
-                } catch (e) { alert("Uplink failed."); setRoom(null); }
+                } catch (e) { alert("Uplink failed. Network Error."); setRoom(null); }
             };
 
             const toggleHqMic = async () => {
-                if (!room) return;
+                if (!room) return alert("Establish uplink first.");
                 try {
+                    await navigator.mediaDevices.getUserMedia({ audio: true });
                     await room.localParticipant.setMicrophoneEnabled(!hqMicActive);
                     setHqMicActive(!hqMicActive);
-                } catch (e) { alert("Mic denied."); }
+                } catch (e) { alert("Mic Blocked by Browser. Secure HTTPS connection required."); }
             };
 
+            // 📸 HQ HIGH-RES SNAPSHOT ENGINE
             const takeHqScreenshot = () => {
-                if (!videoElementRef.current || !selectedDevice) return;
-                const v = videoElementRef.current; const canvas = document.createElement("canvas");
-                canvas.width = v.videoWidth; canvas.height = v.videoHeight; const ctx = canvas.getContext("2d");
+                if (!videoElementRef.current || !selectedDevice) return alert("No active optical feed.");
+                const v = videoElementRef.current; 
+                const canvas = document.createElement("canvas");
+                canvas.width = v.videoWidth; 
+                canvas.height = v.videoHeight; 
+                const ctx = canvas.getContext("2d");
+                
                 ctx.drawImage(v, 0, 0, canvas.width, canvas.height);
-                ctx.fillStyle = "rgba(0,0,0,0.6)"; ctx.fillRect(10, 10, 500, 180);
-                ctx.font = "bold 30px sans-serif"; ctx.fillStyle = "#8b5cf6"; ctx.fillText(`💎 VALUATION ZONE HQ`, 30, 50); 
-                ctx.fillStyle = "white"; ctx.font = "24px monospace";
-                ctx.fillText(`TARGET: ${selectedDevice.id}`, 30, 90); ctx.fillText(`COORDS: ${selectedDevice.lat}, ${selectedDevice.lng}`, 30, 130); ctx.fillText(`TIME: ${new Date().toLocaleString()}`, 30, 170);
-                const link = document.createElement("a"); link.href = canvas.toDataURL("image/jpeg", 1.0); link.download = `VZ_${selectedDevice.id}.jpg`; link.click();
+                
+                ctx.fillStyle = "rgba(0,0,0,0.7)"; 
+                ctx.fillRect(10, 10, 500, 180);
+                ctx.font = "bold 30px sans-serif"; 
+                ctx.fillStyle = "#8b5cf6"; 
+                ctx.fillText(`💎 VALUATION ZONE HQ`, 30, 50); 
+                ctx.fillStyle = "white"; 
+                ctx.font = "24px monospace";
+                ctx.fillText(`TARGET: ${selectedDevice.id}`, 30, 90); 
+                ctx.fillText(`COORDS: ${selectedDevice.lat}, ${selectedDevice.lng}`, 30, 130); 
+                ctx.fillText(`TIME: ${new Date().toLocaleString()}`, 30, 170);
+
+                const link = document.createElement("a"); 
+                link.href = canvas.toDataURL("image/jpeg", 1.0); 
+                link.download = `VZ_HQ_SNAP_${selectedDevice.id}_${Date.now()}.jpg`; 
+                link.click();
             };
 
             const toggleRecording = () => {
                 if (isRecording) { mediaRecorderRef.current.stop(); setIsRecording(false); } 
                 else {
-                    if (!videoElementRef.current) return;
+                    if (!videoElementRef.current) return alert("No active video feed.");
                     try {
                         const v = videoElementRef.current; const stream = v.captureStream ? v.captureStream() : v.mozCaptureStream();
                         const mr = new MediaRecorder(stream, { mimeType: 'video/webm' }); mediaRecorderRef.current = mr; recordedChunksRef.current = [];
                         mr.ondataavailable = (e) => { if (e.data.size > 0) recordedChunksRef.current.push(e.data); };
-                        mr.onstop = () => { const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob(recordedChunksRef.current)); a.download = `VZ_REC_${Date.now()}.webm`; a.click(); };
+                        mr.onstop = () => { 
+                            const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob(recordedChunksRef.current)); 
+                            a.download = `VZ_REC_${Date.now()}.webm`; a.click(); 
+                        };
                         mr.start(); setIsRecording(true);
                     } catch (e) { alert("Recording API fail."); }
                 }
             };
 
-            return (
-                <div className="flex-1 flex flex-col h-screen overflow-hidden">
-                    <header className="px-8 py-5 flex justify-between items-center bg-[#07070a] border-b border-zinc-800 z-50">
-                        <div className="flex items-center gap-4">
-                            <div className="w-10 h-10 rounded-xl bg-gradient-to-tr from-violet-600 to-indigo-600 flex items-center justify-center text-xl shadow-[0_0_15px_rgba(139,92,246,0.5)]">💎</div>
-                            <h1 className="text-2xl font-black tracking-widest text-white">VALUATION <span className="text-[#8b5cf6]">ZONE</span></h1>
+            // ==========================================
+            // UI RENDERERS
+            // ==========================================
+            const TopNavigation = () => (
+                <header className="px-8 py-5 flex justify-between items-center bg-[#07070a] border-b border-zinc-800/50 shadow-2xl relative z-50">
+                    <div className="flex items-center gap-4">
+                        <div className="w-12 h-12 rounded-xl bg-gradient-to-tr from-violet-600 to-indigo-600 flex items-center justify-center text-2xl shadow-[0_0_20px_rgba(139,92,246,0.6)]">💎</div>
+                        <div>
+                            <h1 className="text-3xl font-black tracking-widest text-white leading-none">VALUATION <span className="text-transparent bg-clip-text bg-gradient-to-r from-violet-400 to-fuchsia-500">ZONE</span></h1>
+                            <p className="text-[10px] text-zinc-500 font-mono tracking-widest uppercase mt-1">Apex Command Center</p>
                         </div>
-                        <div className="flex items-center gap-3 bg-emerald-500/10 px-4 py-2 rounded-full border border-emerald-500/20"><div className="w-2 h-2 bg-emerald-500 rounded-full animate-pulse"></div><span className="text-[10px] font-bold tracking-widest text-emerald-400 uppercase">Global Radar Active</span></div>
-                    </header>
+                    </div>
+                    <div className="flex gap-4">
+                        <button onClick={() => setViewMode('LIVE')} className={`px-6 py-2.5 rounded-lg font-bold text-xs uppercase transition-all duration-300 ${viewMode === 'LIVE' ? 'bg-violet-600 text-white shadow-[0_0_15px_rgba(139,92,246,0.5)]' : 'bg-zinc-800 text-zinc-400 hover:bg-zinc-700 hover:text-white'}`}>📡 LIVE RADAR</button>
+                        <button onClick={loadHistory} className={`px-6 py-2.5 rounded-lg font-bold text-xs uppercase transition-all duration-300 ${viewMode === 'HISTORY' ? 'bg-blue-600 text-white shadow-[0_0_15px_rgba(37,99,235,0.5)]' : 'bg-zinc-800 text-zinc-400 hover:bg-zinc-700 hover:text-white'}`}>🗄️ DB HISTORY</button>
+                        <button onClick={() => setViewMode('LOCAL_VAULT')} className={`px-6 py-2.5 rounded-lg font-bold text-xs uppercase transition-all duration-300 ${viewMode === 'LOCAL_VAULT' ? 'bg-emerald-600 text-white shadow-[0_0_15px_rgba(16,185,129,0.5)]' : 'bg-zinc-800 text-zinc-400 hover:bg-zinc-700 hover:text-white'}`}>🖥️ LOCAL VAULT</button>
+                    </div>
+                </header>
+            );
 
-                    <main className="flex-1 p-6 flex gap-6 overflow-hidden h-full">
-                        <div className="w-[350px] flex flex-col gap-6">
-                            <div className="h-[250px] glass-panel rounded-2xl overflow-hidden relative shadow-2xl"><div className="absolute top-3 left-3 z-[1000] bg-black/70 px-3 py-1.5 rounded-lg text-[10px] font-bold text-white tracking-widest backdrop-blur">SATELLITE UPLINK</div><div id="radar-map" className="w-full h-full z-0"></div></div>
+            // View: DATABASE HISTORY
+            if (viewMode === 'HISTORY') {
+                return (
+                    <div className="flex-1 flex flex-col h-screen overflow-hidden bg-[#030305]">
+                        <TopNavigation />
+                        <div className="flex-1 flex flex-col p-8 overflow-hidden">
+                            <div className="flex justify-between items-center mb-6">
+                                <h1 className="text-3xl font-black text-white">DATABASE <span className="text-[#8b5cf6]">HISTORY</span></h1>
+                                <button onClick={exportCSV} className="bg-emerald-600 hover:bg-emerald-500 px-6 py-3 rounded-lg font-bold text-sm text-white shadow-lg transition-all">📥 EXPORT CSV</button>
+                            </div>
+                            <div className="flex-1 overflow-auto bg-[#0a0a0f] border border-zinc-800 rounded-xl p-4">
+                                <table className="w-full text-left text-sm text-zinc-300">
+                                    <thead className="text-xs uppercase bg-zinc-900 text-zinc-500">
+                                        <tr><th className="px-6 py-3">Date</th><th className="px-6 py-3">Device ID</th><th className="px-6 py-3">Category</th><th className="px-6 py-3">Operator/Owner</th><th className="px-6 py-3">Lat/Lng</th><th className="px-6 py-3">Vault</th></tr>
+                                    </thead>
+                                    <tbody>
+                                        {historyData.length === 0 ? <tr><td colSpan="6" className="text-center py-8">No history data available.</td></tr> : 
+                                            historyData.map((row, i) => (
+                                            <tr key={i} className="border-b border-zinc-800 hover:bg-zinc-800/50">
+                                                <td className="px-6 py-4 whitespace-nowrap">{row.Date}</td>
+                                                <td className="px-6 py-4 font-bold text-white">{row.Device_ID}</td>
+                                                <td className="px-6 py-4">{row.Category}</td>
+                                                <td className="px-6 py-4">{row.Operator}</td>
+                                                <td className="px-6 py-4 font-mono text-xs text-blue-400"><a href={`http://maps.google.com/maps?q=$${row.Lat},${row.Lng}`} target="_blank" rel="noreferrer" className="hover:underline">View Map</a></td>
+                                                <td className="px-6 py-4 text-emerald-400"><a href={row.Vault_Link} target="_blank" rel="noreferrer" className="hover:underline font-bold">Open Vault</a></td>
+                                            </tr>
+                                        ))}
+                                    </tbody>
+                                </table>
+                            </div>
+                        </div>
+                    </div>
+                );
+            }
+
+            // View: LOCAL VAULT
+            if (viewMode === 'LOCAL_VAULT') {
+                return (
+                    <div className="flex-1 flex flex-col h-screen overflow-hidden bg-[#030305]">
+                        <TopNavigation />
+                        <div className="flex-1 flex flex-col p-8 overflow-hidden">
+                            <div className="flex justify-between items-center mb-8 glass-panel p-6 rounded-2xl">
+                                <div>
+                                    <h2 className="text-2xl font-black text-white tracking-wide">DESKTOP MEDIA VAULT</h2>
+                                    <p className="text-zinc-400 text-sm font-mono mt-1">Mounted Path: <span className="text-emerald-400 font-bold">{vaultPathName}</span></p>
+                                </div>
+                                <button onClick={mountLocalVault} className="bg-gradient-to-r from-emerald-500 to-teal-500 hover:from-emerald-400 hover:to-teal-400 text-black px-8 py-4 rounded-xl font-black text-sm tracking-widest shadow-[0_0_20px_rgba(16,185,129,0.4)] transition-all duration-300 transform hover:scale-105 active:scale-95">
+                                    📁 MOUNT LOCAL FOLDER
+                                </button>
+                            </div>
+
+                            <div className="flex-1 overflow-y-auto pr-4 custom-scrollbar">
+                                {localFiles.length === 0 ? (
+                                    <div className="h-full flex flex-col items-center justify-center text-zinc-600 border-2 border-dashed border-zinc-800 rounded-2xl">
+                                        <span className="text-6xl mb-4">📭</span>
+                                        <p className="font-mono text-sm tracking-widest">NO MEDIA DETECTED</p>
+                                        <p className="text-xs mt-2">Mount a folder containing JPG, PNG, MP4, or WEBM files.</p>
+                                    </div>
+                                ) : (
+                                    <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-6">
+                                        {localFiles.map((file, i) => (
+                                            <div key={i} className="glass-panel rounded-2xl overflow-hidden flex flex-col group hover:border-violet-500 transition-all duration-300">
+                                                <div className="h-48 bg-black relative flex items-center justify-center overflow-hidden">
+                                                    {file.type === 'image' ? (
+                                                        <img src={file.url} alt={file.name} className="w-full h-full object-contain group-hover:scale-110 transition-transform duration-700" />
+                                                    ) : (
+                                                        <video src={file.url} controls className="w-full h-full object-contain" />
+                                                    )}
+                                                    {file.type === 'video' && <div className="absolute top-2 right-2 bg-red-600 text-white text-[10px] font-bold px-2 py-1 rounded">VIDEO</div>}
+                                                </div>
+                                                <div className="p-4 bg-zinc-900/50">
+                                                    <p className="text-xs font-mono text-zinc-300 truncate">{file.name}</p>
+                                                    <a href={file.url} download={file.name} className="mt-3 block w-full text-center py-2 bg-zinc-800 hover:bg-violet-600 text-white rounded-lg text-[10px] font-bold tracking-widest transition-colors duration-300">DOWNLOAD / SAVE</a>
+                                                </div>
+                                            </div>
+                                        ))}
+                                    </div>
+                                )}
+                            </div>
+                        </div>
+                    </div>
+                );
+            }
+
+            // View: LIVE RADAR (Default)
+            return (
+                <div className="flex-1 flex flex-col h-screen overflow-hidden bg-[#030305]">
+                    <TopNavigation />
+                    <main className="flex-1 p-6 flex gap-6 h-full">
+                        {/* LEFT COLUMN - MAP & LIST */}
+                        <div className="w-[380px] flex flex-col gap-6">
+                            <div className="h-[300px] glass-panel rounded-2xl overflow-hidden relative border border-zinc-700 shadow-2xl group">
+                                <div className="absolute top-3 left-3 z-[1000] bg-black/80 px-3 py-1.5 rounded-lg text-[10px] font-bold text-white tracking-widest backdrop-blur border border-zinc-800">
+                                    🛰️ HIGH-RES TELEMETRY
+                                </div>
+                                <div id="radar-map" className="w-full h-full z-0"></div>
+                            </div>
+
                             <div className="flex-1 glass-panel p-5 rounded-2xl overflow-y-auto">
-                                <h2 className="text-[10px] font-black text-zinc-500 tracking-widest mb-4 uppercase">Active Field Assets</h2>
+                                <h2 className="text-[10px] font-black text-zinc-500 tracking-widest mb-4 uppercase flex items-center justify-between">
+                                    Active Target Lock <span className="bg-emerald-500/20 text-emerald-400 px-2 py-0.5 rounded animate-pulse">{activeDevices.length} Online</span>
+                                </h2>
+                                
                                 <div className="space-y-3">
-                                    {activeDevices.length === 0 ? <p className="text-zinc-600 text-xs italic font-mono">Scanning global frequencies...</p> : 
+                                    {activeDevices.length === 0 ? <p className="text-zinc-600 text-xs italic font-mono text-center py-10">Scanning global frequencies...</p> : 
                                         activeDevices.map(dev => (
-                                            <div key={dev.id} onClick={() => setSelectedDevice(dev)} className={`p-4 rounded-xl border transition-all cursor-pointer ${selectedDevice?.id === dev.id ? 'border-violet-500 bg-violet-500/10' : 'border-zinc-800 hover:bg-zinc-900/50'}`}>
-                                                <div className="flex justify-between items-center mb-1"><span className="font-mono font-bold text-sm text-white">{dev.id}</span><span className="text-[9px] text-emerald-500 font-bold uppercase tracking-widest bg-emerald-500/10 px-2 py-0.5 rounded">Live</span></div>
-                                                <p className="text-[10px] font-bold text-violet-400 mb-2 uppercase">{dev.category || 'Asset'}</p>
-                                                <p className="text-[10px] text-zinc-500 font-mono">LAT: {dev.lat.toFixed(4)} | LNG: {dev.lng.toFixed(4)}</p>
-                                                <a href={`https://www.google.com/maps/search/?api=1&query=${dev.lat},${dev.lng}`} target="_blank" rel="noreferrer" className="mt-3 flex items-center justify-center gap-2 py-2 bg-black rounded-lg text-[10px] font-bold text-blue-400 hover:bg-zinc-900 transition border border-zinc-800">📍 GOOGLE MAPS</a>
+                                            <div key={dev.id} onClick={() => setSelectedDevice(dev)} className={`p-4 rounded-xl border transition-all duration-300 cursor-pointer transform hover:-translate-y-1 ${selectedDevice?.id === dev.id ? 'border-violet-500 bg-violet-500/10 shadow-[0_0_15px_rgba(139,92,246,0.2)]' : 'border-zinc-800 hover:bg-zinc-800'}`}>
+                                                <div className="flex justify-between items-center mb-1">
+                                                    <span className="font-mono font-bold text-sm text-white truncate max-w-[150px]">{dev.id}</span>
+                                                    <span className="text-[9px] text-emerald-500 font-bold uppercase tracking-widest bg-emerald-500/10 px-2 py-1 rounded flex items-center gap-1"><div className="w-1.5 h-1.5 bg-emerald-500 rounded-full animate-ping"></div> Live</span>
+                                                </div>
+                                                <p className="text-[10px] font-bold text-violet-400 mb-3 uppercase">{dev.category || 'Asset'}</p>
+                                                
+                                                <div className="flex justify-between items-center">
+                                                    <p className="text-[9px] text-zinc-500 font-mono bg-black/50 px-2 py-1 rounded">L: {dev.lat.toFixed(4)}, {dev.lng.toFixed(4)}</p>
+                                                    <a href={`https://www.google.com/maps/search/?api=1&query=$${dev.lat},${dev.lng}`} target="_blank" rel="noreferrer" className="text-[10px] font-bold text-blue-400 hover:text-blue-300 flex items-center gap-1">🗺️ NAV</a>
+                                                </div>
                                             </div>
                                         ))
                                     }
@@ -147,25 +367,38 @@
                             </div>
                         </div>
 
-                        <div className="flex-1 flex flex-col gap-4">
-                            <div className="flex-1 glass-panel rounded-2xl flex flex-col relative overflow-hidden shadow-2xl">
-                                <div className="absolute top-6 left-6 z-30 pointer-events-none bg-black/70 backdrop-blur-md p-5 rounded-2xl border border-white/5">
-                                    <p className="font-mono text-violet-400 font-bold text-[10px] tracking-widest uppercase mb-1">Live Feed</p>
-                                    <p className="font-mono text-white font-black text-xl">{selectedDevice ? selectedDevice.id : 'AWAITING SELECTION'}</p>
+                        {/* RIGHT COLUMN - COMMAND FEED */}
+                        <div className="flex-1 flex flex-col gap-5">
+                            
+                            <div className="flex-1 glass-panel rounded-2xl relative overflow-hidden bg-[#050508] shadow-[0_0_30px_rgba(0,0,0,0.5)] border border-zinc-800">
+                                <div className="absolute top-6 left-6 z-30 pointer-events-none bg-black/80 backdrop-blur-md p-5 rounded-2xl border border-white/10 shadow-2xl">
+                                    <p className="font-mono text-violet-400 font-bold text-[10px] tracking-widest uppercase mb-1 flex items-center gap-2"><span className="w-2 h-2 bg-violet-500 rounded-full animate-pulse"></span> Optical Feed</p>
+                                    <p className="font-mono text-white font-black text-xl tracking-wider">{selectedDevice ? selectedDevice.id : 'AWAITING LOCK'}</p>
                                 </div>
-                                {!room && <div className="absolute inset-0 flex items-center justify-center z-20 bg-[#050508]"><button onClick={connectLiveKit} className="px-10 py-5 bg-gradient-to-r from-violet-600 to-indigo-600 rounded-2xl text-white font-black tracking-widest text-sm hover:scale-105 transition-all shadow-[0_0_40px_rgba(139,92,246,0.4)]">INITIALIZE APEX UPLINK</button></div>}
-                                <div id="vz-video-container" className="w-full h-full absolute inset-0 z-10 bg-[#050508]"></div>
+                                
+                                {!room && (
+                                    <div className="absolute inset-0 flex items-center justify-center z-20 bg-gradient-to-b from-[#0a0a0f] to-[#030305]">
+                                        <button onClick={connectLiveKit} className="group relative px-10 py-5 bg-zinc-900 rounded-2xl text-white font-black tracking-widest text-sm transition-all overflow-hidden border border-zinc-700 hover:border-violet-500">
+                                            <div className="absolute inset-0 w-full h-full bg-gradient-to-r from-violet-600 to-indigo-600 opacity-0 group-hover:opacity-100 transition-opacity duration-500"></div>
+                                            <span className="relative z-10 flex items-center gap-3">INITIALIZE OPTICAL UPLINK <span className="text-xl">🚀</span></span>
+                                        </button>
+                                    </div>
+                                )}
+                                <div id="vz-video-container" className="w-full h-full absolute inset-0 z-10 bg-[#000]"></div>
                             </div>
 
-                            <div className="flex gap-4 h-20">
-                                <button onClick={toggleHqMic} className={`flex-1 rounded-2xl border flex items-center justify-center gap-3 font-bold tracking-widest text-xs transition-all ${hqMicActive ? 'bg-emerald-500/20 border-emerald-500 text-emerald-400' : 'glass-panel text-white hover:bg-zinc-800'}`}>
-                                    <span className="text-xl">{hqMicActive ? '🎙️' : '🔇'}</span> TWO-WAY AUDIO
+                            {/* APEX ACTION CONTROLS */}
+                            <div className="flex gap-4 h-24">
+                                <button onClick={toggleHqMic} className={`flex-1 rounded-2xl border-2 flex flex-col items-center justify-center gap-1 font-black tracking-widest text-xs transition-all duration-300 transform active:scale-95 ${hqMicActive ? 'bg-emerald-500/20 border-emerald-500 text-emerald-400 shadow-[0_0_20px_rgba(16,185,129,0.3)]' : 'glass-panel border-zinc-700 text-zinc-300 hover:border-zinc-500 hover:text-white'}`}>
+                                    <span className="text-2xl mb-1">{hqMicActive ? '🎙️' : '🔇'}</span> {hqMicActive ? 'MIC SECURED' : 'ACTIVATE COMM'}
                                 </button>
-                                <button onClick={takeHqScreenshot} className="flex-1 glass-panel rounded-2xl border flex items-center justify-center gap-3 font-bold tracking-widest text-xs text-white hover:bg-zinc-800 transition-all">
-                                    <span className="text-xl">📸</span> CAPTURE INTEL
+                                
+                                <button onClick={takeHqScreenshot} className="flex-1 rounded-2xl border-2 flex flex-col items-center justify-center gap-1 font-black tracking-widest text-[10px] transition-all duration-300 transform active:scale-95 glass-panel border-zinc-700 text-zinc-300 hover:border-violet-500 hover:text-white hover:shadow-[0_0_20px_rgba(139,92,246,0.3)]">
+                                    <span className="text-2xl mb-1">📸</span> CAPTURE INTEL
                                 </button>
-                                <button onClick={toggleRecording} className={`flex-1 rounded-2xl border flex items-center justify-center gap-3 font-bold tracking-widest text-xs transition-all ${isRecording ? 'bg-red-500/20 border-red-500 text-red-500 animate-pulse' : 'glass-panel text-white hover:bg-zinc-800'}`}>
-                                    <span className="text-xl">{isRecording ? '⏹' : '🔴'}</span> {isRecording ? 'STOP CLOUD REC' : 'START CLOUD REC'}
+
+                                <button onClick={toggleRecording} className={`flex-1 rounded-2xl border-2 flex flex-col items-center justify-center gap-1 font-black tracking-widest text-xs transition-all duration-300 transform active:scale-95 ${isRecording ? 'bg-red-500/20 border-red-500 text-red-500 shadow-[0_0_20px_rgba(239,68,68,0.3)] animate-pulse' : 'glass-panel border-zinc-700 text-zinc-300 hover:border-zinc-500 hover:text-white'}`}>
+                                    <span className="text-2xl mb-1">{isRecording ? '⏹' : '🔴'}</span> {isRecording ? 'STOP DVR' : 'START CLOUD DVR'}
                                 </button>
                             </div>
                         </div>
